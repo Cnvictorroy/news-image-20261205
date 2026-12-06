@@ -1,23 +1,22 @@
+from functools import lru_cache
 from pathlib import Path
 from random import Random
 
 from PIL import Image, ImageDraw, ImageFont
 
 NAVY, RED, INK = "#14304F", "#C0392B", "#1C1C1C"
-PAPER, WHITE, EDGE = "#F6F1E5", "#FFFDF6", "#CFC7B7"
-SCENES = [
+PAPER, WHITE, RULE = "#F6F1E5", "#FFFDF6", "#CCC4B4"
+WINDOWS_FONTS = Path("C:/Windows/Fonts")
+STORIES = [
     ("UKRAINE - WAR", "148 INBOUND", "Russian missiles hit Kyiv and Kaniv dam",
      "123 drones and 25 cruise missiles fired overnight; every cruise missile was downed, but ballistic missiles hit Kyiv and Kaniv, closing the Dnipro dam road. 4 killed, in Kyiv and Kharkiv.",
-     "Zelenskyy - Reuters", "CONFIRMED",
-     "MI6, at Doha: Russia's casualties top 1.6 million, for 0.3% of Ukraine gained this year."),
+     "Zelenskyy - Reuters", "CONFIRMED", "MI6, at Doha: Russia's casualties top 1.6 million, for 0.3% of Ukraine gained this year."),
     ("PAKISTAN - ATTACK", "8 EXECUTED", "Hostages executed at Barrick's Reko Diq mine",
      "BLF gunmen seized about 30 workers at the copper-gold camp; 8 hostages - 5 Pakistanis, 2 South Africans, 1 Australian - were executed before SSG commandos ended the siege. 1,251 people were evacuated.",
-     "Al Jazeera - CNN", "CONFIRMED",
-     "Barrick suspends operations at one of the world's largest undeveloped copper-gold deposits."),
+     "Al Jazeera - CNN", "CONFIRMED", "Barrick suspends operations at one of the world's largest undeveloped copper-gold deposits."),
     ("GAZA - HUMANITARIAN", "12 CAMPS", "Storms flood 12 Gaza camps; WHO warns of meningitis",
      "Overnight rain swamped 12 displacement camps, hitting 4,000+ people; 1.4 million Gazans live in tents. WHO counts 570 meningitis cases since mid-October.",
-     "Arab News - Al Jazeera", "CONFIRMED",
-     "A fourth winter in tents, with sewage in the floodwater."),
+     "Arab News - Al Jazeera", "CONFIRMED", "A fourth winter in tents, with sewage in the floodwater."),
     ("MARKETS - CRYPTO", "$40,833 LOW", "Bitcoin crashes through $50,000",
      "Intraday low $40,833, the lowest since Jan 2024; $3.6bn liquidated, about 500,000 traders wiped out. Down 66% from October's $126,200 record.",
      "CoinGlass - Binance", "CONFIRMED", ""),
@@ -61,340 +60,384 @@ BRIEFS = [
     ("Vietnam disbursed FDI hits $28bn, up 13.6%, in January-November", "VietnamPlus"),
     ("Argentina: record summer power demand raises blackout fears", "Energy Secretariat"),
 ]
-FONT_DIR = Path("C:/Windows/Fonts")
-FONTS = {
-    "body": "arial.ttf", "label": "arialbd.ttf",
-    "title": "georgiab.ttf", "serif": "georgia.ttf", "italic": "georgiai.ttf",
-}
-font_cache = {}
+STATS = [
+    ("$40,833", "4", "bitcoin's intraday low"),
+    ("26", "5", "killed in Fujian tunnel fire"),
+    ("8", "2", "hostages executed at Reko Diq"),
+    ("1,251", "2", "evacuated from the mine"),
+    ("4,000+", "3", "Gazans hit as 12 camps flood"),
+    ("53%", "6", "Barrow's winning share, The Gambia"),
+]
 
 
-def font(kind, size):
-    key = kind, size
-    if key not in font_cache:
-        font_cache[key] = ImageFont.truetype(str(FONT_DIR / FONTS[kind]), size)
-    return font_cache[key]
+@lru_cache(maxsize=None)
+def face(style, size):
+    file = {"body": "arial.ttf", "bold": "arialbd.ttf", "headline": "georgiab.ttf",
+            "italic": "georgiai.ttf"}[style]
+    return ImageFont.truetype(str(WINDOWS_FONTS / file), size)
 
 
-def put(draw, x, y, text, kind, size, color=INK, align="l"):
-    face = font(kind, size)
-    draw.text((x, y), text, font=face, fill=color, anchor=align + "t")
+def write(draw, at, text, font, fill=INK, align="l"):
+    draw.text(at, text, fill=fill, font=font, anchor=align + "t")
 
 
-def lines(text, kind, size, width):
-    face = font(kind, size)
-    output, line = [], ""
-    for word in text.split():
-        candidate = f"{line} {word}" if line else word
-        if line and face.getlength(candidate) > width:
-            output.append(line)
+def wrap_right(text, font, width, last_inset=0):
+    # Build the final line with its reserved source space, then wrap toward the top.
+    rows = []
+    line = ""
+    available = width - last_inset
+    for word in reversed(text.split()):
+        candidate = word + " " + line if line else word
+        if line and font.getlength(candidate) > available:
+            rows.append(line)
+            available = width
             line = word
         else:
             line = candidate
-    output.append(line)
-    assert all(face.getlength(row) <= width for row in output), text
-    return output
+        if font.getlength(line) > available:
+            raise ValueError(f"Word exceeds its column: {word}")
+    rows.append(line)
+    rows.reverse()
+    for index in range(len(rows) - 1):
+        current, following = rows[index], rows[index + 1].split()
+        while len(following) > 1:
+            candidate = current + " " + following[0]
+            if font.getlength(candidate) > width:
+                break
+            current = candidate
+            following.pop(0)
+        rows[index] = current
+        rows[index + 1] = " ".join(following)
+    return rows
 
 
-def badge(draw, right, y, text, fill, color=WHITE):
-    width = round(font("label", 9).getlength(text)) + 10
-    draw.rounded_rectangle((right-width, y, right, y+12), radius=3, fill=fill)
-    put(draw, right-width/2, y+2, text, "label", 9, color, "m")
-    return width
+def tag(draw, right, top, label, fill, ink=WHITE):
+    font = face("bold", 9)
+    left = right - int(font.getlength(label) + 10)
+    draw.rounded_rectangle((left, top, right, top + 11), radius=2, fill=fill)
+    write(draw, ((left + right) / 2, top + 2), label, font, ink, "m")
+    return left
 
 
-def scene(number, width, height):
-    # All illustrations share a coordinate system and are clipped to the scene strip.
-    backgrounds = (
-        "#233E61", "#DFC193", "#577B86", "#E7D8CC", "#988D83",
-        "#DCD6B1", "#B8CFBF", "#C0CED6", "#304E6F", "#263557",
-        "#CEDCD7", "#B8D7CC", "#BAD6E2",
-    )
-    picture = Image.new("RGB", (200, 48), backgrounds[number-1])
-    d = ImageDraw.Draw(picture)
+def wrap_left(text, font, width):
+    rows = [""]
+    for word in text.split():
+        trial = f"{rows[-1]} {word}" if rows[-1] else word
+        if font.getlength(trial) <= width:
+            rows[-1] = trial
+        else:
+            if font.getlength(word) > width:
+                raise ValueError(f"Word exceeds its column: {word}")
+            rows.append(word)
+    return rows
 
-    def city():
-        for x, roof, span in [(0,34,27),(25,25,15),(41,32,18),(60,20,13),
-                              (75,30,20),(98,25,13),(112,34,14),(129,23,24),
-                              (155,30,16),(172,25,15),(186,34,14)]:
-            d.rectangle((x, roof, x+span, 47), fill=NAVY)
-            for window in range(x+4, x+span-1, 6):
-                d.line((window, roof+5, window, roof+7), fill="#DBAD69")
 
-    def burst(x, y):
-        d.polygon([(x-12,y),(x-4,y-3),(x-3,y-10),(x+2,y-5),(x+10,y-8),
-                   (x+6,y),(x+11,y+5),(x+3,y+4),(x,y+10),(x-3,y+4)],
-                  fill="#F6B34D")
-        d.ellipse((x-3,y-3,x+3,y+3), fill=WHITE)
+def paper():
+    canvas = Image.new("RGB", (1024, 724), PAPER)
+    draw = ImageDraw.Draw(canvas)
+    for y in range(29, 724, 4):
+        draw.line((0, y, 1023, y), fill="#F1ECDF")
+    random = Random(12052026)
+    for _ in range(7400):
+        x = random.randrange(1024)
+        y = random.randrange(26, 724)
+        draw.point((x, y), fill="#ECE4D5")
+    for inset, color in enumerate(("#D9CFBB", "#E0D6C3", "#E8DECC", "#EFE6D7")):
+        draw.rectangle((inset, 26, 1023 - inset, 723 - inset), outline=color)
+    return canvas
 
-    def tents():
-        for x in range(21, 179, 26):
-            d.polygon([(x,39),(x+10,24),(x+21,39)], fill="#F0D3A0", outline=NAVY)
-            d.polygon([(x+8,39),(x+11,31),(x+15,39)], fill="#736851")
 
+def tent(draw, x, y, color):
+    draw.polygon(((x, y), (x + 11, y - 13), (x + 23, y)), fill=color, outline=NAVY)
+    draw.polygon(((x + 8, y), (x + 11, y - 7), (x + 15, y)), fill="#685B4F")
+
+
+def skyline(draw):
+    for index in range(21):
+        x = index * 9
+        y = 22 + index * 13 % 14
+        draw.rectangle((x, y, x + 8, 39), fill=NAVY)
+        if index % 3:
+            draw.rectangle((x + 2, y + 4, x + 3, y + 5), fill="#D9A665")
+
+
+def spark(draw, x, y):
+    draw.polygon(((x-12,y),(x-4,y-2),(x-3,y-9),(x+1,y-4),(x+8,y-6),
+                  (x+5,y),(x+11,y+4),(x+3,y+4),(x,y+8),(x-3,y+3)),
+                 fill="#FFBA55")
+    draw.ellipse((x-3, y-3, x+3, y+3), fill=WHITE)
+
+
+def illustration(number, size):
+    backgrounds = ("#294563", "#D8B98B", "#5E8590", "#EEDDD1", "#9E9384",
+                   "#DCDAB3", "#ABC9B6", "#BCCCD8", "#345675", "#233750",
+                   "#D0DFD8", "#B3D3C8", "#BAD8E7")
+    tile = Image.new("RGB", (180, 40), backgrounds[number - 1])
+    d = ImageDraw.Draw(tile)
     if number in (1, 9):
-        city()
-        target = (78, 24) if number == 1 else (104, 17)
-        d.line((26, 2, *target), fill="#E89A73", width=2)
-        d.line((143, 2, *target), fill=WHITE, width=2)
+        skyline(d)
+        position = (80, 21) if number == 1 else (93, 16)
+        d.line(((24, 2), position), fill="#EAA77A", width=2)
+        d.line(((142, 1), position), fill=WHITE, width=2)
         if number == 9:
-            d.polygon([(62,12),(72,12),(80,7),(85,8),(80,15),(85,19),(80,20)], fill="#A9CBD8")
-        burst(*target)
+            d.line((60, 16, 74, 16), fill="#AED0DA", width=2)
+            d.line((66, 12, 69, 20), fill="#AED0DA", width=2)
+        spark(d, *position)
     elif number == 2:
-        d.polygon([(0,36),(37,6),(65,31),(107,11),(145,31),(176,14),(200,31),(200,48),(0,48)], fill="#A4825F")
-        tents()
-        d.line([(74,45),(91,6),(106,45),(80,33),(103,33),(85,23),(100,23)], fill=NAVY, width=3)
-        d.line((87,9,119,9,119,32), fill=NAVY, width=2)
+        d.polygon(((0,33),(29,11),(55,26),(84,8),(112,30),(145,13),(180,30),(180,40),(0,40)),
+                  fill="#A7815C")
+        for x in (15, 43, 112, 140):
+            tent(d, x, 37, "#EED5A4")
+        d.line(((67,37),(83,4),(100,37),(70,31),(97,30),(75,23),(93,22),(79,14),(89,14)),
+               width=2, fill=NAVY)
+        d.line((84, 5, 111, 5, 111, 28), fill=NAVY, width=2)
     elif number == 3:
-        d.rectangle((0,33,200,47), fill="#6FA8B0")
-        tents()
-        for x in range(8, 200, 11):
-            y = (x*7) % 17
-            d.line((x,y,x-4,y+11), fill="#C8DEE2")
-            d.line((x,43,x+9,43), fill="#B6DBD9")
+        d.rectangle((0, 30, 179, 39), fill="#6CA8B3")
+        for x in range(13, 155, 26):
+            tent(d, x, 35, "#F2D6A4")
+        for x in range(0, 180, 9):
+            y = (x * 13) % 14
+            d.line((x, y, x-4, y+8), fill="#C5DCE1")
+            d.line((x, 38, x+5, 38), fill="#BCE0DE")
     elif number in (4, 11):
-        for y in (9, 20, 31, 42):
-            d.line((18,y,183,y), fill="#FFF8E5")
-        for x in range(22, 180, 26):
-            d.line((x,7,x,43), fill="#FFF8E5")
-        samples = [(22,9),(52,14),(75,12),(97,29),(123,25),(148,36),(178,41)]
+        for y in (8, 17, 26, 35):
+            d.line((15, y, 164, y), fill=WHITE)
+        for x in range(19, 170, 24):
+            d.line((x, 5, x, 36), fill=WHITE)
+        trend = [(19,7),(43,10),(68,9),(92,26),(115,29),(141,31),(163,35)]
         if number == 11:
-            samples = [(22,25),(52,16),(75,22),(97,12),(123,24),(148,26),(178,34)]
-        d.line(samples, fill=RED, width=3, joint="curve")
-        for x,y in samples:
-            d.ellipse((x-2,y-2,x+2,y+2), fill=RED)
+            trend = [(19,24),(43,15),(68,20),(92,11),(115,22),(141,25),(163,32)]
+        d.line(trend, fill=RED, width=2)
+        for x, y in trend:
+            d.ellipse((x-2, y-2, x+2, y+2), fill=RED)
     elif number == 5:
-        d.rounded_rectangle((33,4,164,65), radius=28, fill="#C5B6A2", outline=NAVY, width=2)
-        d.rounded_rectangle((41,9,156,63), radius=23, fill="#42474B")
-        for x,y,r in [(101,28,9),(111,20,10),(123,17,9),(135,12,8)]:
-            d.ellipse((x-r,y-r,x+r,y+r), fill="#8D8680")
-        d.rectangle((61,26,102,39), fill="#E0BA79")
-        d.polygon([(102,29),(112,29),(119,35),(119,39),(102,39)], fill=RED)
-        for x in (73,105):
-            d.ellipse((x,36,x+8,44), fill=NAVY)
-        burst(94,39)
+        d.rounded_rectangle((26, 3, 157, 62), radius=27, fill="#D1C1AC", outline=NAVY)
+        d.rounded_rectangle((36, 9, 147, 62), radius=21, fill="#474B50")
+        for x, y, r in ((105,24,9),(117,16,10),(130,14,7)):
+            d.ellipse((x-r,y-r,x+r,y+r), fill="#928981")
+        d.rectangle((57, 22, 94, 33), fill="#F1C681")
+        d.polygon(((94,25),(105,25),(111,33),(94,33)), fill=RED)
+        for x in (63,100):
+            d.ellipse((x,30,x+7,37), fill=NAVY)
+        spark(d, 92, 34)
     elif number == 6:
-        for x, color in [(41,"#537D88"),(73,"#B65A4B"),(105,"#548069")]:
-            d.rectangle((x,22,x+22,43), fill=color)
-            d.ellipse((x,17,x+22,26), fill=color, outline=NAVY)
-            d.line((x+7,21,x+15,21), fill=NAVY, width=2)
-        d.ellipse((82,8,89,15), fill=WHITE, outline=NAVY)
-        d.rectangle((137,28,157,43), fill="#B88650", outline=NAVY)
-        d.line((142,30,151,30), fill=NAVY)
+        for x, color in ((42,"#4E8092"),(70,"#AE544A"),(98,"#52826D")):
+            d.rectangle((x, 17, x+19, 34), fill=color)
+            d.ellipse((x, 13, x+19, 21), fill=color, outline=NAVY)
+            d.line((x+6, 17, x+13, 17), fill=NAVY, width=2)
+        d.ellipse((77, 6, 82, 11), fill=WHITE, outline=NAVY)
+        d.rectangle((124, 23, 143, 34), fill="#BC8F5F", outline=NAVY)
+        d.line((129, 25, 138, 25), fill=NAVY)
     elif number == 7:
-        for x in range(43,80,8):
-            d.line((x,7,x,41), fill=NAVY, width=2)
-        for y in range(13,38,7):
-            d.line((35,y,89,y), fill=NAVY, width=2)
-        d.rectangle((41,10,83,38), fill=NAVY)
-        d.rectangle((49,15,75,32), fill="#5E956F", outline=WHITE)
-        for x,h in [(106,28),(121,22),(136,17),(151,11),(166,6)]:
-            d.rectangle((x,43-h,x+8,43), fill=RED)
+        for x in range(37, 73, 7):
+            d.line((x, 6, x, 34), fill=NAVY, width=2)
+        for y in range(10, 32, 6):
+            d.line((29, y, 73, y), fill=NAVY, width=2)
+        d.rectangle((34, 8, 70, 31), fill=NAVY)
+        d.rectangle((40, 13, 64, 26), fill="#639975", outline=WHITE)
+        for index, h in enumerate((25, 20, 16, 10, 6)):
+            x = 92 + 13 * index
+            d.rectangle((x, 37-h, x+7, 37), fill=RED)
     elif number == 8:
-        d.line((51,8,51,47), fill=NAVY, width=2)
-        for y in range(9,29,4):
-            d.rectangle((52,y,99,y+3), fill=RED if y%8 == 1 else WHITE)
-        d.rectangle((52,9,71,20), fill=NAVY)
-        for x in (56,61,66):
-            for y in (12,16):
-                d.point((x,y), fill=WHITE)
-        for x in range(24,183,13):
-            d.line((x,34,x,47), fill=NAVY, width=2)
-        d.line((19,37,183,37), fill=NAVY, width=2)
+        d.line((44, 5, 44, 39), width=2, fill=NAVY)
+        for stripe in range(7):
+            y = 6 + stripe * 3
+            d.rectangle((45, y, 94, y+2), fill=RED if stripe % 2 == 0 else WHITE)
+        d.rectangle((45, 6, 64, 16), fill=NAVY)
+        for x in (49, 54, 59):
+            for y in (9, 13):
+                d.point((x, y), fill=WHITE)
+        for x in range(20, 171, 10):
+            d.line((x, 30, x, 39), fill=NAVY, width=2)
+        d.line((14, 34, 170, 34), fill=NAVY)
     elif number == 10:
-        for x in range(20, 181, 11):
-            y = x*x%41
-            d.ellipse((x,y,x+1,y+1), fill=WHITE)
-        d.polygon([(118,32),(133,21),(155,21),(169,29),(175,41),(151,47),(125,43)], fill="#AA8E73")
-        d.ellipse((145,29,159,36), fill="#826D63")
-        d.rectangle((58,20,94,30), fill="#507BA4", outline=WHITE)
-        d.rectangle((72,14,82,35), fill="#DDB16D")
-        d.line((82,27,112,34,121,31), fill=WHITE, width=2)
+        for x in range(9, 175, 8):
+            d.point((x, x*x % 38), fill=WHITE)
+        d.polygon(((106,28),(121,19),(142,20),(153,27),(158,36),(132,39),(113,35)),
+                  fill="#A68B76")
+        d.ellipse((128, 26, 141, 32), fill="#7C6E64")
+        d.rectangle((43, 16, 82, 26), fill="#6592B5", outline=WHITE)
+        d.rectangle((57, 11, 67, 30), fill="#DEAE62")
+        d.line((67, 23, 94, 29, 109, 28), fill=WHITE, width=2)
     elif number == 12:
-        d.polygon([(94,8),(120,12),(119,31),(108,42),(95,32)], fill="#388372", outline=WHITE)
-        d.line((100,24,106,30,115,19), fill=WHITE, width=2)
-        d.rectangle((43,19,79,29), fill=WHITE, outline=NAVY)
-        for x in range(50,75,6):
-            d.line((x,20,x,23), fill=NAVY)
-        d.line((33,24,43,24), fill=NAVY, width=2)
-        d.line((34,18,34,30), fill=NAVY, width=2)
-        d.line((79,24,91,24), fill=NAVY)
+        d.polygon(((89,7),(116,10),(114,27),(102,36),(90,27)), fill="#397963", outline=WHITE)
+        d.line(((96,21),(101,26),(109,17)), fill=WHITE, width=2)
+        d.rectangle((39, 15, 74, 24), fill=WHITE, outline=NAVY)
+        d.line((31, 19, 39, 19), fill=NAVY, width=2)
+        d.line((32, 14, 32, 25), fill=NAVY)
+        d.line((74, 19, 86, 19), fill=NAVY)
+        for x in range(45, 70, 5):
+            d.line((x, 16, x, 18), fill=NAVY)
     else:
-        for x,y,r in [(54,21,10),(68,16,13),(83,20,10),(96,24,7)]:
+        for x, y, r in ((48,18,8),(60,13,11),(73,16,9),(84,20,7)):
             d.ellipse((x-r,y-r,x+r,y+r), fill=WHITE)
-        for x in (52,68,84,99):
-            d.line((x-3,36,x+3,36), fill=NAVY)
-            d.line((x,33,x,39), fill=NAVY)
-        d.rounded_rectangle((125,5,134,36), radius=4, fill=WHITE, outline=NAVY)
-        d.ellipse((122,30,137,45), fill=RED)
-        d.line((130,19,130,38), fill=RED, width=3)
-    return picture.resize((width, height), Image.Resampling.LANCZOS)
+        for x in (45, 59, 73, 87):
+            d.line((x-3, 30, x+3, 30), fill=NAVY)
+            d.line((x, 27, x, 33), fill=NAVY)
+        d.rounded_rectangle((109, 4, 119, 30), radius=4, fill=WHITE, outline=NAVY)
+        d.ellipse((107, 25, 121, 38), fill=RED)
+        d.line((114, 16, 114, 31), fill=RED, width=3)
+    return tile.resize(size, Image.Resampling.LANCZOS)
 
 
-def card(image, draw, x, y, width, height, number):
-    label, metric, title, body, source, status, why = SCENES[number-1]
-    large = bool(why)
-    draw.rectangle((x,y,x+width-1,y+height-1), fill=WHITE, outline=EDGE)
-    scene_height = 37 if large else (22 if number == 4 else 25)
-    image.paste(scene(number, width-2, scene_height), (x+1,y+1))
-    draw.ellipse((x+5,y+4,x+23,y+22), fill=RED, outline=WHITE)
-    put(draw, x+14,y+8,str(number),"label",11,WHITE,"m")
-    badge(draw,x+width-6,y+4,metric,RED)
-    x0, y0 = x+7, y+scene_height+4
-    put(draw,x0,y0,label,"label",9,RED)
-    footer = y+height-13
-    body_lines = lines(body,"body",11,width-14)
-    body_step = 10 if number == 4 else 11
-    why_text = "WHY IT MATTERS: " + why
-    why_lines = lines(why_text,"body",11,width-14) if why else []
-    for title_size in range(19 if large else 15, 11, -1):
-        title_lines = lines(title,"title",title_size,width-14)
-        step = title_size
-        if y0+10+step*len(title_lines)+body_step*(len(body_lines)+len(why_lines)) <= footer:
+def story_card(page, d, x, y, width, height, number):
+    category, metric, title, body, source, status, why = STORIES[number - 1]
+    right, bottom = x + width - 1, y + height - 1
+    strip_height = 37 if why else 24
+    footer = bottom - 12
+    d.rectangle((x, y, right, bottom), fill=WHITE, outline=RULE)
+    page.paste(illustration(number, (width - 2, strip_height)), (x + 1, y + 1))
+    d.ellipse((x + 5, y + 4, x + 22, y + 21), fill=RED, outline=WHITE)
+    write(d, (x + 13.5, y + 7), str(number), face("bold", 10), WHITE, "m")
+    tag(d, right - 4, y + 4, metric, RED)
+    left = x + 6
+    column = width - 12
+    category_top = y + strip_height + 4
+    write(d, (left, category_top), category, face("bold", 9), RED)
+    body_font = face("body", 11)
+    body_rows = wrap_left(body, body_font, column)
+    why_prefix = "WHY IT MATTERS: "
+    why_rows = wrap_left(why_prefix + why, body_font, column) if why else []
+    pitch = 10 if number == 4 else 11
+    line_top = category_top + 10
+    for size in range(18 if why else 15, 11, -1):
+        title_font = face("headline", size)
+        title_rows = wrap_left(title, title_font, column)
+        if line_top + size * len(title_rows) + pitch * (len(body_rows) + len(why_rows)) <= footer:
             break
     else:
-        raise ValueError(f"Story {number} exceeds its panel")
-    row_y = y0+10
-    for line in title_lines:
-        put(draw,x0,row_y,line,"title",title_size,NAVY)
-        row_y += step
-    for line in body_lines:
-        put(draw,x0,row_y,line,"body",11)
-        row_y += body_step
-    for index,line in enumerate(why_lines):
+        raise ValueError(f"Story {number} cannot fit")
+    for line in title_rows:
+        write(d, (left, line_top), line, title_font, NAVY)
+        line_top += size
+    for line in body_rows:
+        write(d, (left, line_top), line, body_font)
+        line_top += pitch
+    for index, line in enumerate(why_rows):
         if index == 0:
-            prefix = "WHY IT MATTERS: "
-            put(draw,x0,row_y,prefix,"body",11,RED)
-            put(draw,x0+font("body",11).getlength(prefix),row_y,line[len(prefix):],"body",11)
+            assert line.startswith(why_prefix)
+            write(d, (left, line_top), why_prefix, body_font, RED)
+            write(d, (left + body_font.getlength(why_prefix), line_top), line[len(why_prefix):], body_font)
         else:
-            put(draw,x0,row_y,line,"body",11)
-        row_y += body_step
-    fill = {"CONFIRMED":"#286049","OFFICIAL":NAVY,"REPORTED":"#E9BD72"}[status]
-    badge_width = badge(draw,x+width-5,footer,status,fill,INK if status == "REPORTED" else WHITE)
-    source_text = "5 Dec - " + source
-    assert font("body",9).getlength(source_text) <= width-badge_width-16
-    put(draw,x0,footer+2,source_text,"body",9,NAVY)
+            write(d, (left, line_top), line, body_font)
+        line_top += pitch
+    badge_fill = {"CONFIRMED": "#285F49", "OFFICIAL": NAVY, "REPORTED": "#E9BD72"}
+    badge_left = tag(d, right - 4, footer, status, badge_fill[status],
+                     INK if status == "REPORTED" else WHITE)
+    source_font = face("body", 9)
+    source_label = "5 Dec - " + source
+    assert left + source_font.getlength(source_label) + 3 <= badge_left, number
+    write(d, (left, footer + 2), source_label, source_font, NAVY)
 
 
-LAND = [
-    [(5,20),(14,15),(23,17),(32,11),(59,10),(71,14),(84,10),(99,14),(107,22),
-     (96,27),(88,28),(81,35),(72,39),(67,47),(62,46),(55,39),(44,32),(36,27),(24,28),(15,23)],
-    [(65,48),(74,44),(87,48),(97,55),(99,61),(91,65),(88,73),(80,81),(74,75),(72,65),(66,60)],
-    [(96,12),(109,5),(130,5),(132,12),(123,18),(108,18)],
-    [(136,29),(145,24),(149,16),(162,13),(170,17),(182,12),(203,13),(223,9),
-     (249,13),(269,10),(287,15),(301,18),(288,22),(279,31),(269,32),(262,40),(253,43),
-     (251,52),(244,48),(236,42),(224,41),(216,50),(208,42),(199,38),(190,42),(181,35),
-     (168,34),(158,31),(145,34)],
-    [(140,36),(158,33),(174,39),(183,48),(174,57),(172,66),(166,73),(158,70),
-     (153,60),(149,54),(139,52),(134,44)],
-    [(240,51),(250,55),(259,56),(270,60),(267,63),(253,60),(242,58)],
-    [(249,66),(258,62),(273,61),(288,66),(292,74),(279,79),(265,76),(251,77),(244,72)],
-    [(179,62),(181,59),(183,65),(180,70),(178,69)],
-    [(299,72),(303,68),(306,72),(302,78),(297,81)],
+CONTINENTS = [
+    [(4,22),(16,14),(34,15),(47,9),(70,11),(81,15),(92,12),(108,20),(100,27),
+     (87,29),(82,38),(72,38),(67,47),(62,45),(56,39),(47,35),(38,28),(26,27),(16,26)],
+    [(64,48),(75,44),(87,47),(97,52),(101,60),(93,64),(88,74),(81,82),(75,75),(72,64),(66,58)],
+    [(97,12),(110,4),(128,5),(132,11),(121,18),(105,18)],
+    [(135,32),(144,26),(149,17),(161,13),(171,16),(181,11),(201,12),(225,8),
+     (244,11),(267,9),(287,14),(300,19),(289,24),(281,32),(272,31),(260,39),
+     (252,44),(250,51),(241,47),(235,41),(221,42),(214,50),(207,43),(197,40),
+     (189,44),(178,36),(168,33),(159,31),(148,35)],
+    [(135,42),(144,36),(156,34),(171,38),(183,46),(176,55),(171,65),(166,73),
+     (157,69),(153,61),(149,54),(140,52)],
+    [(238,52),(251,54),(260,57),(272,60),(269,63),(252,59),(243,59)],
+    [(244,71),(251,65),(269,61),(285,65),(292,74),(280,80),(265,76),(254,78)],
+    [(179,63),(182,60),(183,65),(179,70)],
+    [(299,73),(304,67),(306,71),(302,78),(296,82)],
 ]
-PINS = [
-    ((176,26),(174,14)), ((211,39),(211,53)), ((177,38),(169,34)),
-    ((83,32),(94,25)), ((254,40),(270,45)), ((138,49),(126,53)),
-    ((42,37),(32,34)), ((55,39),(54,52)), ((184,44),(193,51)),
-    ((248,34),(236,24)), ((80,35),(89,43)), ((168,62),(174,77)),
-    ((251,27),(259,19)),
+LOCATIONS = [
+    (176,26,175,14), (209,40,210,53), (176,37,168,35), (83,32,94,25),
+    (253,41,270,45), (139,48,125,53), (42,35,31,34), (56,38,54,52),
+    (185,44,193,51), (247,34,236,24), (80,34,89,43), (166,62,174,77),
+    (251,27,259,19),
 ]
 
 
-def map_panel(draw, x, y, width, height):
-    draw.rectangle((x,y,x+width-1,y+height-1), fill=WHITE, outline=EDGE)
-    put(draw,x+7,y+4,"THE DAY ON THE MAP","label",12,NAVY)
-    ox, oy = x+7, y+17
-    draw.rectangle((ox,oy,ox+308,oy+89), fill="#D6E6EA")
-    for offset in (20,40,60,80):
-        draw.line((ox,oy+offset,ox+308,oy+offset),fill="#C5DCE1")
-    for continent in LAND:
-        draw.polygon([(ox+a,oy+b) for a,b in continent], fill="#E5D7B6", outline="#B6AB91")
-    for (ax,ay),(bx,by) in PINS:
-        draw.line((ox+ax,oy+ay,ox+bx,oy+by),fill=RED)
-    for index, (_, (bx,by)) in enumerate(PINS,1):
-        cx,cy = ox+bx,oy+by
-        draw.ellipse((cx-7,cy-7,cx+7,cy+7),fill=RED,outline=WHITE)
-        put(draw,cx,cy-3,str(index),"label",8,WHITE,"m")
-    put(draw,x+7,y+height-13,"Pins match stories 1-13 - 6 continents","body",10,NAVY)
+def world_map(d, x, y):
+    d.rectangle((x, y, x + 323, y + 131), fill=WHITE, outline=RULE)
+    write(d, (x + 6, y + 5), "THE DAY ON THE MAP", face("bold", 12), NAVY)
+    ox, oy = x + 7, y + 19
+    d.rectangle((ox, oy, ox + 309, oy + 89), fill="#D5E6EB")
+    for offset in (18, 36, 54, 72):
+        d.line((ox, oy + offset, ox + 309, oy + offset), fill="#C3DBE3")
+    for outline in CONTINENTS:
+        d.polygon([(ox + a, oy + b) for a, b in outline], fill="#E6D7B5", outline="#BFB195")
+    for a, b, px, py in LOCATIONS:
+        d.line((ox + a, oy + b, ox + px, oy + py), fill=RED)
+    for number, (_, _, px, py) in enumerate(LOCATIONS, 1):
+        cx, cy = ox + px, oy + py
+        d.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=RED, outline=WHITE)
+        write(d, (cx, cy - 3), str(number), face("bold", 8), WHITE, "m")
+    write(d, (x + 7, y + 118), "Pins match stories 1-13 - 6 continents", face("body", 10), NAVY)
 
 
-def briefs_panel(draw, x, y, width, height):
-    draw.rectangle((x,y,x+width-1,y+height-1), fill=NAVY)
-    put(draw,x+8,y+4,"ALSO ON SATURDAY 5 DECEMBER","label",13,WHITE)
-    put(draw,x+width-8,y+6,"10 MORE STORIES - ALL SOURCED","label",10,"#E5C78F","r")
-    column_width = (width-24)//2
-    draw.line((x+width//2,y+20,x+width//2,y+height-5),fill="#45617A")
-    for index,(story,source) in enumerate(BRIEFS):
-        column,row = divmod(index,5)
-        left = x+8+column*(column_width+8)
-        row_y = y+20+row*20+(10 if column == 1 and row >= 2 else 0)
-        right = left+column_width
-        put(draw,left,row_y,str(index+14),"label",11,"#E5C78F")
-        story_left = left+17
-        source_width = font("body",9).getlength(source)+5
-        wrapped = lines(story,"body",11,right-story_left)
-        if len(wrapped) == 2 and font("body",11).getlength(wrapped[-1])+source_width > right-story_left:
-            for split in range(len(story.split())-1,0,-1):
-                head = " ".join(story.split()[:split])
-                tail = " ".join(story.split()[split:])
-                if (font("body",11).getlength(head) <= right-story_left
-                        and font("body",11).getlength(tail)+source_width <= right-story_left):
-                    wrapped = [head,tail]
-                    break
-        assert len(wrapped) <= (3 if index == 6 else 2) and font("body",11).getlength(wrapped[-1])+source_width <= right-story_left, index+14
-        for offset,line in enumerate(wrapped):
-            put(draw,story_left,row_y+offset*11,line,"body",11,WHITE)
-        put(draw,right,row_y+max(1,len(wrapped)-1)*11+1,source,"body",9,"#E5C78F","r")
+def news_briefs(d, x, y):
+    width = 668
+    gold = "#E8CB93"
+    d.rectangle((x, y, x + width - 1, y + 131), fill=NAVY)
+    write(d, (x + 8, y + 4), "ALSO ON SATURDAY 5 DECEMBER", face("bold", 13), WHITE)
+    write(d, (x + width - 8, y + 6), "10 MORE STORIES - ALL SOURCED", face("bold", 10), gold, "r")
+    d.line((x + width // 2, y + 18, x + width // 2, y + 126), fill="#4F647C")
+    body_font, source_font = face("body", 11), face("body", 9)
+    for column in range(2):
+        left = x + 8 + column * 334
+        right = left + 317
+        row = y + 19
+        for index in range(column * 5, column * 5 + 5):
+            story, source = BRIEFS[index]
+            text_left = left + 17
+            inset = source_font.getlength(source) + 5
+            rows = wrap_right(story, body_font, right - text_left, inset)
+            write(d, (left, row), str(index + 14), face("bold", 11), gold)
+            for line in rows:
+                write(d, (text_left, row), line, body_font, WHITE)
+                row += 10
+            write(d, (right, row - 9), source, source_font, gold, "r")
+        assert row <= y + 132, column
+
+
+def masthead(d):
+    d.rectangle((0, 0, 1023, 25), fill=NAVY)
+    write(d, (14, 7), "THE WORLD IN ONE DAY", face("bold", 15), WHITE)
+    write(d, (1010, 8), "23 DATED STORIES - 6 CONTINENTS - 13 DRAWN SCENES - EVERY ITEM SOURCED",
+          face("bold", 11), WHITE, "r")
+    write(d, (13, 33), "Saturday 5 December 2026", face("headline", 45), NAVY)
+    d.rectangle((700, 33, 1009, 74), fill=WHITE, outline=RED, width=2)
+    write(d, (855, 41), "Every story on this page happened or was", face("bold", 13), RED, "m")
+    write(d, (855, 56), "first reported on Sat 5 Dec 2026", face("bold", 13), RED, "m")
+    write(d, (14, 81), "Bitcoin crashes to $40,833 - Mine hostages executed in Pakistan - Gaza camps flood - Fujian tunnel fire kills 26 - The Gambia votes",
+          face("italic", 14), "#49453E")
+    d.line((13, 100, 1010, 100), fill=NAVY)
+    for index, (value, reference, caption) in enumerate(STATS):
+        left = 13 + index * 166
+        if index:
+            d.line((left, 105, left, 137), fill=RULE)
+        number_font = face("headline", 25)
+        write(d, (left + 6, 104), value, number_font, NAVY)
+        write(d, (left + 9 + number_font.getlength(value), 105), reference, face("bold", 10), RED)
+        write(d, (left + 6, 129), caption, face("body", 10))
 
 
 def main():
-    image = Image.new("RGB",(1024,724),PAPER)
-    draw = ImageDraw.Draw(image)
-    rng = Random(20261205)
-    for y in range(28,724,4):
-        draw.line((0,y,1023,y),fill="#F2EDDF")
-    for _ in range(8200):
-        x,y = rng.randrange(1024),rng.randrange(724)
-        draw.point((x,y),fill="#EDE6D6" if min(x,1023-x,y,723-y)<10 else "#F1EADC")
-    for left,right,color in [(0,1,"#DCD1BA"),(2,4,"#E5DBC7"),(5,7,"#EEE5D3")]:
-        draw.rectangle((left,26,right,722),fill=color)
-        draw.rectangle((1023-right,26,1023-left,722),fill=color)
-
-    draw.rectangle((0,0,1023,25),fill=NAVY)
-    put(draw,14,7,"THE WORLD IN ONE DAY","label",15,WHITE)
-    put(draw,1010,8,"23 DATED STORIES - 6 CONTINENTS - 13 DRAWN SCENES - EVERY ITEM SOURCED","label",11,WHITE,"r")
-    put(draw,13,33,"Saturday 5 December 2026","title",45,NAVY)
-    draw.rectangle((701,33,1009,74),fill=WHITE,outline=RED,width=2)
-    put(draw,855,41,"Every story on this page happened or was","label",13,RED,"m")
-    put(draw,855,56,"first reported on Sat 5 Dec 2026","label",13,RED,"m")
-    put(draw,14,81,"Bitcoin crashes to $40,833 - Mine hostages executed in Pakistan - Gaza camps flood - Fujian tunnel fire kills 26 - The Gambia votes","italic",14,"#48443E")
-    draw.line((13,100,1010,100),fill=NAVY)
-    stats = [
-        ("$40,833","4","bitcoin's intraday low"), ("26","5","killed in Fujian tunnel fire"),
-        ("8","2","hostages executed at Reko Diq"), ("1,251","2","evacuated from the mine"),
-        ("4,000+","3","Gazans hit as 12 camps flood"), ("53%","6","Barrow's winning share, The Gambia"),
-    ]
-    for index,(value,ref,label) in enumerate(stats):
-        x = 13+index*166
-        if index:
-            draw.line((x,105,x,138),fill=EDGE)
-        put(draw,x+6,104,value,"title",25,NAVY)
-        put(draw,x+9+font("title",25).getlength(value),105,ref,"label",10,RED)
-        put(draw,x+6,129,label,"body",10)
-
-    for start,count,y,height in [(1,3,144,145),(4,5,294,127),(9,5,424,120)]:
-        for index in range(count):
-            left = 13+index*1002//count
-            right = 13+(index+1)*1002//count-5
-            card(image,draw,left,y,right-left,height,start+index)
-    map_panel(draw,13,548,324,132)
-    briefs_panel(draw,342,548,668,132)
-    draw.rectangle((13,684,1009,703),fill="#E67E22")
-    put(draw,511,689,"DATE CHECK - NOT 5 DEC - broke 4 Dec: US F-16 lost off Hormuz (pilot rescued) - blast at Russia's Sarov nuclear site kills 5 - Huang hearing transcript - followed here, not counted as 5 Dec stories.","label",10,WHITE,"m")
-    put(draw,13,710,"All 23 stories occurred or were first reported on Saturday 5 December 2026 (any time zone).","body",10,NAVY)
-    put(draw,1010,710,"CONFIRMED = 2+ outlets - OFFICIAL = agency or official data - REPORTED = one outlet","label",9,NAVY,"r")
-    image.save(Path(__file__).with_name("entry.png"),optimize=True)
+    page = paper()
+    d = ImageDraw.Draw(page)
+    masthead(d)
+    for start, count, y, height in ((1, 3, 144, 146), (4, 5, 294, 127), (9, 5, 425, 119)):
+        for col in range(count):
+            left = 13 + col * 1002 // count
+            right = 8 + (col + 1) * 1002 // count
+            story_card(page, d, left, y, right - left, height, start + col)
+    world_map(d, 13, 548)
+    news_briefs(d, 342, 548)
+    d.rectangle((13, 684, 1009, 703), fill="#E67E22")
+    write(d, (511, 689), "DATE CHECK - NOT 5 DEC - broke 4 Dec: US F-16 lost off Hormuz (pilot rescued) - blast at Russia's Sarov nuclear site kills 5 - Huang hearing transcript - followed here, not counted as 5 Dec stories.",
+          face("bold", 10), WHITE, "m")
+    write(d, (13, 710), "All 23 stories occurred or were first reported on Saturday 5 December 2026 (any time zone).",
+          face("body", 10), NAVY)
+    write(d, (1010, 710), "CONFIRMED = 2+ outlets - OFFICIAL = agency or official data - REPORTED = one outlet",
+          face("bold", 9), NAVY, "r")
+    page.save(Path(__file__).with_name("entry.png"), optimize=True)
 
 
 if __name__ == "__main__":
