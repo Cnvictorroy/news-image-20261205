@@ -59,6 +59,14 @@ BRIEFS = [
     ("Philippines Senate sets Dec 17 vote on the Sara Duterte impeachment verdict", "PNA"),
     ("Vietnam disbursed FDI hits $28bn, up 13.6%, in January-November", "VietnamPlus"),
     ("Argentina: record summer power demand raises blackout fears", "Energy Secretariat"),
+    ("Bolton sentenced to 6 months in prison over his classified diary, a former Trump adviser jailed.", "AP"),
+    ("MH370 search resumes in the Indian Ocean on Dec 6, families told; Ocean Infinity hunts for the jet lost 12 years ago.", "Malay Mail - Reuters"),
+    ("China raises the domestic flight fuel surcharge a third straight month: over-800km levy up to 150 yuan from Dec 5.", "CCTV"),
+    ("Trump names Mike Waltz White House press secretary from Jan 1, months after the Signal chat scandal.", "Horizon"),
+    ("AI-powered intrusions hit US agencies; officials link the campaign to China and an AI tool.", "FT"),
+    ("Gunmen kill at least 50 in villages in Nigeria's Plateau State, the latest in a wave of rural attacks.", "Wisdom General"),
+    ("Seoul court cuts ousted president Yoon's sentence to 23 years on appeal.", "Wisdom General"),
+    ("Ebola cases pass 12,500 with 6,166 deaths, Africa CDC says, as the outbreak spreads.", "Africa CDC"),
 ]
 STATS = [
     ("$40,833", "4", "bitcoin's intraday low"),
@@ -372,35 +380,52 @@ def world_map(d, x, y):
     write(d, (x + 7, y + 118), "Pins match stories 1-13 - 6 continents", face("body", 10), NAVY)
 
 
-def news_briefs(d, x, y):
+def news_briefs(page, d, x, y):
     width = 668
     gold = "#E8CB93"
     d.rectangle((x, y, x + width - 1, y + 131), fill=NAVY)
     write(d, (x + 8, y + 4), "ALSO ON SATURDAY 5 DECEMBER", face("bold", 13), WHITE)
-    write(d, (x + width - 8, y + 6), "10 MORE STORIES - ALL SOURCED", face("bold", 10), gold, "r")
+    write(d, (x + width - 8, y + 6), "18 MORE STORIES - ALL SOURCED", face("bold", 10), gold, "r")
     d.line((x + width // 2, y + 18, x + width // 2, y + 126), fill="#4F647C")
-    body_font, source_font = face("body", 11), face("body", 9)
+    # Rasterize at double size so the compact type measures 7.5 px on the page.
+    body_font, source_font = face("body", 15), face("body", 14)
+    number_font = face("bold", 15)
     for column in range(2):
         left = x + 8 + column * 334
-        right = left + 317
-        row = y + 19
-        for index in range(column * 5, column * 5 + 5):
-            story, source = BRIEFS[index]
-            text_left = left + 17
-            inset = source_font.getlength(source) + 5
-            rows = wrap_right(story, body_font, right - text_left, inset)
-            write(d, (left, row), str(index + 14), face("bold", 11), gold)
+        start = column * 9
+        items = BRIEFS[start:start + 9]
+        for percent in range(100, 79, -1):
+            scale = percent / 100
+            available = 606 / scale
+            wrapped = [
+                wrap_right(story, body_font, available, (source_font.getlength(source) + 8) / scale)
+                for story, source in items
+            ]
+            if sum(map(len, wrapped)) <= 15:
+                break
+        else:
+            raise ValueError(f"Briefs column {column + 1} exceeds available height")
+
+        layer = Image.new("RGB", (636, 226), NAVY)
+        detail = ImageDraw.Draw(layer)
+        line_y = 0
+        for offset, (rows, (_, source)) in enumerate(zip(wrapped, items)):
+            write(detail, (0, line_y), str(start + offset + 14), number_font, gold)
             for line in rows:
-                write(d, (text_left, row), line, body_font, WHITE)
-                row += 10
-            write(d, (right, row - 9), source, source_font, gold, "r")
-        assert row <= y + 132, column
+                line_width = body_font.getbbox(line, anchor="lt")[2] + 2
+                strip = Image.new("RGB", (line_width, 15), NAVY)
+                write(ImageDraw.Draw(strip), (0, 0), line, body_font, WHITE)
+                strip = strip.resize((round(line_width * scale), 15), Image.Resampling.LANCZOS)
+                layer.paste(strip, (28, line_y))
+                line_y += 15
+            write(detail, (634, line_y - 15), source, source_font, gold, "r")
+        page.paste(layer.resize((318, 113), Image.Resampling.LANCZOS), (left, y + 18))
 
 
 def masthead(d):
     d.rectangle((0, 0, 1023, 25), fill=NAVY)
     write(d, (14, 7), "THE WORLD IN ONE DAY", face("bold", 15), WHITE)
-    write(d, (1010, 8), "23 DATED STORIES - 6 CONTINENTS - 13 DRAWN SCENES - EVERY ITEM SOURCED",
+    write(d, (1010, 8), "31 DATED STORIES - 6 CONTINENTS - 13 DRAWN SCENES - EVERY ITEM SOURCED",
           face("bold", 11), WHITE, "r")
     write(d, (13, 33), "Saturday 5 December 2026", face("headline", 45), NAVY)
     d.rectangle((700, 33, 1009, 74), fill=WHITE, outline=RED, width=2)
@@ -429,11 +454,11 @@ def main():
             right = 8 + (col + 1) * 1002 // count
             story_card(page, d, left, y, right - left, height, start + col)
     world_map(d, 13, 548)
-    news_briefs(d, 342, 548)
+    news_briefs(page, d, 342, 548)
     d.rectangle((13, 684, 1009, 703), fill="#E67E22")
     write(d, (511, 689), "DATE CHECK - NOT 5 DEC - broke 4 Dec: US F-16 lost off Hormuz (pilot rescued) - blast at Russia's Sarov nuclear site kills 5 - Huang hearing transcript - followed here, not counted as 5 Dec stories.",
           face("bold", 10), WHITE, "m")
-    write(d, (13, 710), "All 23 stories occurred or were first reported on Saturday 5 December 2026 (any time zone).",
+    write(d, (13, 710), "All 31 stories occurred or were first reported on Saturday 5 December 2026 (any time zone).",
           face("body", 10), NAVY)
     write(d, (1010, 710), "CONFIRMED = 2+ outlets - OFFICIAL = agency or official data - REPORTED = one outlet",
           face("bold", 9), NAVY, "r")
