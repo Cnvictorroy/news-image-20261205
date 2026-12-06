@@ -67,10 +67,6 @@ BRIEFS = [
     ("Gunmen kill at least 50 in villages in Nigeria's Plateau State, the latest in a wave of rural attacks.", "Wisdom General"),
     ("Seoul court cuts ousted president Yoon's sentence to 23 years on appeal.", "Wisdom General"),
     ("Ebola cases pass 12,500 with 6,166 deaths, Africa CDC says, as the outbreak spreads.", "Africa CDC"),
-    ("Leaflets calling for elections rain down over Havana from a small plane; Cuba's government has not commented.", "Horizon"),
-    ("South Sudan closes voter registration with 2,862,400 on the roll, the NEC says, ahead of long-delayed elections.", "Wisdom General"),
-    ("At least 23 migrants, four of them children, die off Tunisia's coast in the latest crossing disaster.", "Horizon"),
-    ("Greece's tax portal is knocked offline by a cyber-attack, officials say, as filings stall.", "Wisdom General"),
 ]
 STATS = [
     ("$40,833", "4", "bitcoin's intraday low"),
@@ -389,24 +385,23 @@ def news_briefs(page, d, x, y):
     gold = "#E8CB93"
     d.rectangle((x, y, x + width - 1, y + 131), fill=NAVY)
     write(d, (x + 8, y + 4), "ALSO ON SATURDAY 5 DECEMBER", face("bold", 13), WHITE)
-    write(d, (x + width - 8, y + 6), "22 MORE STORIES - ALL SOURCED", face("bold", 10), gold, "r")
+    write(d, (x + width - 8, y + 6), "18 MORE STORIES - ALL SOURCED", face("bold", 10), gold, "r")
     d.line((x + width // 2, y + 18, x + width // 2, y + 126), fill="#4F647C")
-    # Rasterize at double size so the compact type measures 7 px on the page.
-    pitch = 14
-    body_font = source_font = face("body", pitch)
-    number_font = face("bold", pitch)
+    # Rasterize at double size so the compact type measures 7.5 px on the page.
+    body_font, source_font = face("body", 15), face("body", 14)
+    number_font = face("bold", 15)
     for column in range(2):
         left = x + 8 + column * 334
-        start = column * 11
-        items = BRIEFS[start:start + 11]
-        for percent in range(100, 74, -1):
+        start = column * 9
+        items = BRIEFS[start:start + 9]
+        for percent in range(100, 79, -1):
             scale = percent / 100
             available = 606 / scale
             wrapped = [
                 wrap_right(story, body_font, available, (source_font.getlength(source) + 8) / scale)
                 for story, source in items
             ]
-            if sum(map(len, wrapped)) * pitch <= 226:
+            if sum(map(len, wrapped)) <= 15:
                 break
         else:
             raise ValueError(f"Briefs column {column + 1} exceeds available height")
@@ -418,19 +413,19 @@ def news_briefs(page, d, x, y):
             write(detail, (0, line_y), str(start + offset + 14), number_font, gold)
             for line in rows:
                 line_width = body_font.getbbox(line, anchor="lt")[2] + 2
-                strip = Image.new("RGB", (line_width, pitch), NAVY)
+                strip = Image.new("RGB", (line_width, 15), NAVY)
                 write(ImageDraw.Draw(strip), (0, 0), line, body_font, WHITE)
-                strip = strip.resize((round(line_width * scale), pitch), Image.Resampling.LANCZOS)
+                strip = strip.resize((round(line_width * scale), 15), Image.Resampling.LANCZOS)
                 layer.paste(strip, (28, line_y))
-                line_y += pitch
-            write(detail, (634, line_y - pitch), source, source_font, gold, "r")
+                line_y += 15
+            write(detail, (634, line_y - 15), source, source_font, gold, "r")
         page.paste(layer.resize((318, 113), Image.Resampling.LANCZOS), (left, y + 18))
 
 
 def masthead(d):
     d.rectangle((0, 0, 1023, 25), fill=NAVY)
     write(d, (14, 7), "THE WORLD IN ONE DAY", face("bold", 15), WHITE)
-    write(d, (1010, 8), "35 DATED STORIES - 6 CONTINENTS - 13 DRAWN SCENES - EVERY ITEM SOURCED",
+    write(d, (1010, 8), "31 DATED STORIES - 6 CONTINENTS - 13 DRAWN SCENES - EVERY ITEM SOURCED",
           face("bold", 11), WHITE, "r")
     write(d, (13, 33), "Saturday 5 December 2026", face("headline", 45), NAVY)
     d.rectangle((700, 33, 1009, 74), fill=WHITE, outline=RED, width=2)
@@ -463,7 +458,7 @@ def main():
     d.rectangle((13, 684, 1009, 703), fill="#E67E22")
     write(d, (511, 689), "DATE CHECK - NOT 5 DEC - broke 4 Dec: US F-16 lost off Hormuz (pilot rescued) - blast at Russia's Sarov nuclear site kills 5 - Huang hearing transcript - followed here, not counted as 5 Dec stories.",
           face("bold", 10), WHITE, "m")
-    write(d, (13, 710), "All 35 stories occurred or were first reported on Saturday 5 December 2026 (any time zone).",
+    write(d, (13, 710), "All 31 stories occurred or were first reported on Saturday 5 December 2026 (any time zone).",
           face("body", 10), NAVY)
     write(d, (1010, 710), "CONFIRMED = 2+ outlets - OFFICIAL = agency or official data - REPORTED = one outlet",
           face("bold", 9), NAVY, "r")
